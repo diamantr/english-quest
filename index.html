@@ -121,6 +121,21 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--coral);outline-
 .small{font-size:14px;color:var(--soft)}
 body.fbopen .wrap{padding-bottom:260px}
 
+/* progress, resume, reset */
+.chip.rst{cursor:pointer}
+.resume{max-width:1080px;margin:0 auto 18px;background:var(--card);border-radius:22px;padding:14px 18px;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;box-shadow:0 4px 0 var(--line)}
+.resume p{flex:1 1 240px;margin:0;font-weight:600}
+.resume .go,.resume .ghost{min-height:46px;font-size:17px}
+.mine{margin-top:18px;padding:14px 16px;border-radius:18px;background:var(--bg)}
+.mine p{margin:0 0 4px}
+.danger{color:var(--bad);border-color:var(--bad)}
+.go.danger{background:var(--bad);color:#fff;box-shadow:0 4px 0 light-dark(#8f1d2c,#5a1018)}
+#dlg{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:#0008}
+#dlg[hidden]{display:none}
+#dlg .card{max-width:440px;width:100%}
+#dlg h2{margin:0 0 8px;font-size:24px}
+.ver{opacity:.75}
+
 /* done */
 .big{display:flex;justify-content:center;gap:8px;margin:6px 0 10px}
 .big svg{width:clamp(64px,18vw,92px);height:auto}
@@ -148,12 +163,14 @@ body.fbopen .wrap{padding-bottom:260px}
       <span class="chip"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="12 2 15 9 22 9.3 16.5 14 18.5 21 12 17 5.5 21 7.5 14 2 9.3 9 9" fill="var(--sun)" stroke="#c98d00" stroke-width="1.2" stroke-linejoin="round"/></svg><span>כוכבים:</span> <bdi id="stars">0</bdi></span>
       <span class="chip"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#ff8a3d"/><circle cx="12" cy="12" r="5" fill="none" stroke="#fff" stroke-width="2"/></svg><span>נקודות:</span> <bdi id="pts">0</bdi></span>
       <button class="chip" id="snd" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path id="sndw" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span id="sndt">צלילים פועלים</span></button>
+      <button class="chip rst" id="resetAll"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M4 3v5h5" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><span>איפוס הכל</span></button>
     </div>
     <svg class="wave" viewBox="0 0 1200 46" preserveAspectRatio="none" aria-hidden="true"><path d="M0 24 C100 0 200 0 300 22 S500 46 600 24 S800 0 900 22 S1100 46 1200 24 V46 H0Z" fill="var(--sea)"/></svg>
   </header>
   <div class="ocean">
+    <div class="resume" id="resume" hidden></div>
     <div class="isles" id="isles"></div>
-    <p class="foot">Present Simple · לפי החוברת, עמודים 127 עד 131</p>
+    <p class="foot">Present Simple · לפי החוברת, עמודים 127 עד 131 · <span class="ver">גרסה <bdi id="ver"></bdi></span></p>
   </div>
 </section>
 
@@ -184,6 +201,14 @@ body.fbopen .wrap{padding-bottom:260px}
   <div class="wrap"><div class="card" id="doneBody"></div></div>
 </section>
 
+<div id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgH">
+  <div class="card">
+    <h2 id="dlgH"></h2>
+    <p id="dlgT"></p>
+    <div class="row"><button class="go danger" id="dlgOk"></button><button class="ghost" id="dlgNo">ביטול</button></div>
+  </div>
+</div>
+
 <div id="fb" aria-live="polite">
   <div class="fbin">
     <div class="fbt" id="fbT"></div>
@@ -194,6 +219,9 @@ body.fbopen .wrap{padding-bottom:260px}
 
 <script>
 {
+/* מספר הגרסה מופיע בתחתית המפה. בכל עדכון מעלים אותו כאן. */
+const VERSION='1.0';
+
 /* ==========================================================================
    נושאים ושאלות — כאן מוסיפים נושא חדש (כל נושא הוא אי חדש במפה).
    כל נושא: id, en (שם באנגלית), he (שם בעברית), color (צבע האי),
@@ -341,7 +369,8 @@ const TOPICS=[
   ]
 },
 {
-  id:'mix', en:'Mix it up!', he:'אתגר מסכם מכל הנושאים', color:'#ff5a6e', mix:true, n:12
+  id:'mix', en:'Mix it up!', he:'אתגר מסכם מכל הנושאים', color:'#ff5a6e', mix:true, n:12,
+  learn:[{he:'12 שאלות מעורבבות מכל האיים: חיוב, כללי איות וביטויי זמן. מי שמסיימת את האתגר הזה יודעת את הנושא!'}]
 }
 ];
 
@@ -395,12 +424,27 @@ function infoOf(q){
 
 /* ---------- progress (saved on this device) ---------- */
 const KEY='english-quest-v1';
-let prog={stars:{},best:{},pts:0,sound:true};
+/* stars: הכי הרבה כוכבים בכל אי · best: השיא בסבב אחד · plays: כמה סבבים · ipts: כל הנקודות של האי
+   legacy: נקודות מגרסה קודמת שלא נשמרו לפי אי · run: סבב שלא הסתיים, כדי להמשיך ממנו */
+const fresh=()=>({stars:{},best:{},plays:{},ipts:{},legacy:0,sound:true,run:null});
+let prog=fresh();
+function norm(s){
+  if(!s||typeof s!=='object')return null;
+  const p={...fresh(),...s};
+  ['stars','best','plays','ipts'].forEach(k=>{if(!p[k]||typeof p[k]!=='object')p[k]={}});
+  if(!s.ipts&&s.pts)p.legacy=s.pts;
+  delete p.pts;
+  if(p.run&&!(p.run.st&&Array.isArray(p.run.st.queue)&&TOPICS.some(t=>t.id===p.run.id)))p.run=null;
+  return p;
+}
 function load(d){
-  try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s==='object')prog={...prog,...s}}catch(e){}
-  if(d&&d.prog&&(d.prog.pts||0)>(prog.pts||0))prog={...prog,...d.prog};
+  let s=null;
+  try{s=norm(JSON.parse(localStorage.getItem(KEY)||'null'))}catch(e){}
+  if(!s&&d&&d.prog)s=norm(d.prog);
+  if(s)prog=s;
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(prog))}catch(e){}}
+const totalPts=()=>(prog.legacy||0)+Object.values(prog.ipts).reduce((a,b)=>a+(b||0),0);
 
 /* ---------- sound + speech ---------- */
 let ac;
@@ -436,14 +480,22 @@ function island(c,i,boss){
 }
 function renderMap(){
   const total=TOPICS.length*3,got=TOPICS.reduce((s,t)=>s+(prog.stars[t.id]||0),0);
-  $('#stars').textContent=got+' / '+total;$('#pts').textContent=prog.pts||0;syncSnd();
+  $('#stars').textContent=got+' / '+total;$('#pts').textContent=totalPts();syncSnd();
+  $('#ver').textContent=VERSION;
+  const r=prog.run,rt=r&&TOPICS.find(t=>t.id===r.id),rb=$('#resume');
+  rb.hidden=!rt;
+  if(rt)rb.innerHTML=`<p>יש לך סבב פתוח באי <bdi dir="ltr">${esc(rt.en)}</bdi>, בשאלה ${Math.min(r.st.i+1,r.st.queue.length)} מתוך ${r.st.queue.length}.</p><button class="go" id="resGo">להמשיך</button><button class="ghost" id="resDrop">לוותר עליו</button>`;
   $('#isles').innerHTML=TOPICS.map((t,i)=>`<button class="isle" data-id="${esc(t.id)}">${island(t.color,i,t.mix)}<span class="t" dir="ltr">${esc(t.en)}</span><span class="h">${esc(t.he)}</span><span class="st">${[1,2,3].map(k=>star(k<=(prog.stars[t.id]||0))).join('')}</span></button>`).join('');
 }
 function openTopic(id){
   cur=TOPICS.find(t=>t.id===id);if(!cur)return;
-  if(cur.mix||!cur.learn)return start();
+  if(!cur.learn)return start();
+  const sN=prog.stars[cur.id]||0,pl=prog.plays[cur.id]||0;
   $('#learnBody').innerHTML=`<h2 class="lh"><bdi>${esc(cur.en)}</bdi></h2><h3 class="lh2">${esc(cur.he)}</h3>`+
-    cur.learn.map(r=>`<div class="rule"><p>${mk(r.he)}</p>${(r.ex||[]).length?`<p class="ex">${r.ex.map(x=>`<span>${esc(x)}</span>${/[a-z]\.$/i.test(x)?spk(x):''}`).join('')}</p>`:''}</div>`).join('');
+    cur.learn.map(r=>`<div class="rule"><p>${mk(r.he)}</p>${(r.ex||[]).length?`<p class="ex">${r.ex.map(x=>`<span>${esc(x)}</span>${/[a-z]\.$/i.test(x)?spk(x):''}`).join('')}</p>`:''}</div>`).join('')+
+    `<div class="mine"><p><b>ההתקדמות שלך באי הזה</b></p>`+
+    (pl||sN||prog.best[cur.id]?`<p>כוכבים: ${sN} מתוך 3 · שיא בסבב אחד: ${prog.best[cur.id]||0} נקודות${pl?` · סבבים ששיחקת: ${pl}`:''}</p><button class="ghost danger" id="resetIsle">איפוס האי הזה</button>`
+       :`<p>עוד לא שיחקת באי הזה.</p>`)+`</div>`;
   show('learn');
 }
 
@@ -463,6 +515,7 @@ function chips(){
 function next(){
   hideFb();
   if(st.i>=st.queue.length)return finish();
+  prog.run={id:cur.id,st:JSON.parse(JSON.stringify(st))};save();
   chips();
   const it=st.queue[st.i];
   R[it.q.t](it.q,(ok,info)=>answered(it,ok,info));
@@ -583,7 +636,9 @@ function finish(){
   const acc=st.first/st.n,stars=acc>=.9?3:acc>=.7?2:acc>=.5?1:0;
   prog.stars[cur.id]=Math.max(prog.stars[cur.id]||0,stars);
   prog.best[cur.id]=Math.max(prog.best[cur.id]||0,st.pts);
-  prog.pts=(prog.pts||0)+st.pts;save();
+  prog.plays[cur.id]=(prog.plays[cur.id]||0)+1;
+  prog.ipts[cur.id]=(prog.ipts[cur.id]||0)+st.pts;
+  prog.run=null;save();
   const msg=['שווה לנסות שוב, את בדרך!','התחלה טובה!','יפה מאוד!','מושלם! את אלופה!'][stars];
   $('#doneBody').innerHTML=`<div class="big">${[1,2,3].map(k=>bigStar(k<=stars)).join('')}</div><h2 class="dh">${msg}</h2>
   <div class="stats"><div><b>${st.first}/${st.n}</b><span>נכון בניסיון הראשון</span></div><div><b>+${st.pts}</b><span>נקודות</span></div><div><b>${st.best}</b><span>הרצף הכי ארוך</span></div></div>
@@ -605,6 +660,21 @@ $('#back1').onclick=()=>{renderMap();show('map')};
 $('#quit').onclick=()=>{renderMap();show('map')};
 $('#fbGo').onclick=()=>{st.i++;next()};
 $('#doneBody').onclick=e=>{if(e.target.closest('#again'))start();if(e.target.closest('#home')){renderMap();show('map')}};
+$('#learnBody').onclick=e=>{if(e.target.closest('#resetIsle'))confirmDo('לאפס את האי '+cur.he+'?','הכוכבים, השיא והנקודות של האי הזה יימחקו. אי אפשר להחזיר אותם.','כן, לאפס את האי',resetIsle)};
+$('#resetAll').onclick=()=>confirmDo('לאפס את כל המשחק?','כל הכוכבים והנקודות בכל האיים יימחקו, והמפה תתחיל מההתחלה. אי אפשר להחזיר אותם.','כן, לאפס הכל',resetAll);
+$('#resume').onclick=e=>{
+  if(e.target.closest('#resGo')){const r=prog.run;cur=TOPICS.find(t=>t.id===r.id);st=JSON.parse(JSON.stringify(r.st));$('#ptitle').textContent=cur.en;show('play');next()}
+  if(e.target.closest('#resDrop')){prog.run=null;save();renderMap()}
+};
+let dlgFn=null,dlgBack=null;
+function confirmDo(h,t,ok,fn){dlgFn=fn;dlgBack=document.activeElement;$('#dlgH').textContent=h;$('#dlgT').textContent=t;$('#dlgOk').textContent=ok;$('#dlg').hidden=false;$('#dlgNo').focus()}
+function closeDlg(){$('#dlg').hidden=true;dlgFn=null;try{dlgBack&&dlgBack.focus()}catch(e){}}
+$('#dlgNo').onclick=closeDlg;
+$('#dlgOk').onclick=()=>{const f=dlgFn;closeDlg();if(f)f()};
+$('#dlg').onclick=e=>{if(e.target.id==='dlg')closeDlg()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#dlg').hidden)closeDlg()});
+function resetIsle(){const id=cur.id;['stars','best','plays','ipts'].forEach(k=>delete prog[k][id]);if(prog.run&&prog.run.id===id)prog.run=null;save();openTopic(id)}
+function resetAll(){prog={...fresh(),sound:prog.sound};save();renderMap();show('map')}
 $('#snd').onclick=()=>{prog.sound=!prog.sound;save();syncSnd();if(prog.sound)beep(true)};
 document.addEventListener('click',e=>{const s=e.target.closest('[data-say]');if(s&&s.dataset.say)say(s.dataset.say)});
 
