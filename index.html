@@ -220,7 +220,7 @@ body.fbopen .wrap{padding-bottom:260px}
 <script>
 {
 /* מספר הגרסה מופיע בתחתית המפה. בכל עדכון מעלים אותו כאן. */
-const VERSION='1.0';
+const VERSION='1.1';
 
 /* ==========================================================================
    נושאים ושאלות — כאן מוסיפים נושא חדש (כל נושא הוא אי חדש במפה).
@@ -447,16 +447,53 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(prog))}catch(e){}}
 const totalPts=()=>(prog.legacy||0)+Object.values(prog.ipts).reduce((a,b)=>a+(b||0),0);
 
 /* ---------- sound + speech ---------- */
-let ac;
+/* בטלפונים (בעיקר iPhone) הקול נפתח רק אחרי נגיעה במסך, ולכן בנגיעה הראשונה "פותחים" אותו. */
+let ac=null,spoke=false,enVoice=null;
+function ctx(){
+  try{
+    if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;ac=new C()}
+    if(ac.state!=='running'&&ac.resume)ac.resume().catch(()=>{});
+  }catch(e){}
+  return ac;
+}
+function silentWav(){
+  const n=800,b=new Uint8Array(44+n),v=new DataView(b.buffer),w=(o,t)=>{for(let i=0;i<t.length;i++)b[o+i]=t.charCodeAt(i)};
+  w(0,'RIFF');v.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);w(36,'data');v.setUint32(40,n,true);b.fill(128,44);
+  let s='';b.forEach(x=>s+=String.fromCharCode(x));return 'data:audio/wav;base64,'+btoa(s);
+}
+let silent=null;
+function unlockAudio(){
+  try{if(navigator.audioSession&&navigator.audioSession.type!=='playback')navigator.audioSession.type='playback'}catch(e){}
+  const c=ctx();
+  if(c){try{const b=c.createBuffer(1,1,22050),src=c.createBufferSource();src.buffer=b;src.connect(c.destination);src.start(0)}catch(e){}}
+  if(!silent){try{silent=new Audio(silentWav());silent.setAttribute('playsinline','');const p=silent.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+  if(!spoke&&canSpeak){spoke=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch(e){}}
+}
+['pointerdown','touchend','keydown','click'].forEach(ev=>document.addEventListener(ev,unlockAudio,{capture:true,passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ac&&ac.state!=='running')ctx()});
+function pickVoice(){
+  try{const vs=speechSynthesis.getVoices()||[];enVoice=vs.find(v=>/^en[-_]US/i.test(v.lang)&&v.localService)||vs.find(v=>/^en[-_]US/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}catch(e){}
+}
+if(canSpeak){pickVoice();try{speechSynthesis.addEventListener('voiceschanged',pickVoice)}catch(e){}}
 function tone(fs,type,step,vol){
   if(!prog.sound)return;
-  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();const t0=ac.currentTime;
+  try{const ac=ctx();if(!ac)return;const t0=ac.currentTime+.02;
     fs.forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=t0+i*step;o.type=type;o.frequency.value=f;
       g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.24);
       o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+.26)})}catch(e){}
 }
 const beep=ok=>ok?tone([523,659,784],'triangle',.09,.18):tone([247,196],'sine',.12,.16);
-function say(t){if(!canSpeak)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=.88;speechSynthesis.speak(u)}catch(e){}}
+function say(t){
+  if(!canSpeak)return;
+  try{
+    if(speechSynthesis.speaking||speechSynthesis.pending)speechSynthesis.cancel();
+    if(!enVoice)pickVoice();
+    const u=new SpeechSynthesisUtterance(t);u.lang='en-US';if(enVoice)u.voice=enVoice;u.rate=.88;u.volume=1;
+    speechSynthesis.speak(u);
+    if(speechSynthesis.paused)speechSynthesis.resume();
+  }catch(e){}
+}
 function syncSnd(){$('#snd').setAttribute('aria-pressed',prog.sound);$('#sndt').textContent=prog.sound?'צלילים פועלים':'צלילים כבויים';$('#sndw').style.opacity=prog.sound?1:.2}
 
 /* ---------- screens ---------- */
